@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ruang Rahasia - Panic Mode</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+    <style>
+        /* =========================================
+           GLOBAL STYLES & RESET
+        ========================================= */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: #000;
+            color: #fff;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            min-height: 100vh;
+            position: relative;
+        }
+
+        /* =========================================
+           LOCK SCREEN (PANIC MODE) STYLES
+        ========================================= */
+        #lockScreen {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-image: linear-gradient(135deg, #1c2a4f, #111a30, #000000);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            z-index: 10000;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            transition: opacity 0.6s ease, visibility 0.6s ease;
+        }
+
+        #lockScreen.unlocked {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .header {
+            margin-top: 8vh;
+            text-align: center;
+            margin-bottom: 4vh;
+        }
+
+        .clock {
+            font-size: 5.5rem;
+            font-weight: 200;
+            letter-spacing: 2px;
+            font-family: -apple-system, sans-serif;
+        }
+
+        .date {
+            font-size: 1.2rem;
+            font-weight: 400;
+            color: rgba(255, 255, 255, 0.8);
+            margin-top: -10px;
+        }
+
+        .pattern-container {
+            position: relative;
+            width: 320px;
+            height: 320px;
+            touch-action: none;
+        }
+
+        .grid {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+        }
+
+        .dot-wrapper {
+            width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        .dot-inner {
+            width: 14px; height: 14px;
+            background-color: rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            transition: all 0.2s ease;
+            box-shadow: 0 0 10px rgba(0,0,0,0.2);
+            position: relative;
+        }
+
+        .dot-wrapper.active .dot-inner { background-color: #0a84ff; transform: scale(2.5); opacity: 0.9; }
+        .dot-wrapper.success .dot-inner { background-color: #34c759; transform: scale(2.5); }
+        .dot-wrapper.error .dot-inner { background-color: #ff3b30; transform: scale(2.5); }
+
+        .svg-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: -1; 
+        }
+
+        .hint-card {
+            margin-top: 30px;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 15px 20px;
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+            display: flex; flex-direction: column; align-items: center;
+            border: 1px solid rgba(255,255,255,0.05);
+            transition: all 0.5s ease;
+        }
+
+        .hint-title {
+            font-size: 0.85rem; color: #34c759; margin-bottom: 15px;
+            text-transform: uppercase; letter-spacing: 2px; font-weight: 600;
+            display: flex; align-items: center; gap: 8px; transition: color 0.3s;
+        }
+        
+        .live-dot {
+            width: 8px; height: 8px; background-color: #34c759; border-radius: 50%;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.7); }
+            70% { box-shadow: 0 0 0 6px rgba(52, 199, 89, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(52, 199, 89, 0); }
+        }
+
+        .hint-content { display: flex; align-items: center; gap: 20px; transition: all 0.4s ease; }
+        .refreshing .hint-content { opacity: 0; transform: scale(0.9) translateY(10px); filter: blur(4px); }
+        
+        .time-out .mini-dot, .time-out .seq-dot { background: rgba(255, 255, 255, 0.15) !important; box-shadow: none !important; }
+        .time-out .hint-title { color: #ff3b30 !important; }
+        .time-out .live-dot { background-color: #ff3b30 !important; animation: none; }
+
+        .mini-map {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+            background: rgba(0, 0, 0, 0.3); padding: 8px; border-radius: 12px;
+        }
+        .mini-dot { width: 14px; height: 14px; border-radius: 50%; transition: background 0.8s, box-shadow 0.8s; }
+        .hint-divider { width: 2px; height: 40px; background: rgba(255,255,255,0.1); border-radius: 2px; }
+        .color-sequence {
+            display: flex; gap: 10px; align-items: center; background: rgba(0, 0, 0, 0.3);
+            padding: 10px 15px; border-radius: 20px;
+        }
+        .seq-dot { width: 18px; height: 18px; border-radius: 50%; position: relative; transition: background 0.8s, box-shadow 0.8s; }
+        .seq-dot:not(:last-child)::after {
+            content: ''; position: absolute; right: -8px; top: 50%; transform: translateY(-50%);
+            width: 6px; height: 2px; background: rgba(255,255,255,0.2);
+        }
+
+        .modal-ls {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(15px);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.4s ease; z-index: 10100;
+        }
+        .modal-ls.show { opacity: 1; pointer-events: auto; }
+        .modal-ls-content { text-align: center; transform: scale(0.8); transition: transform 0.4s; }
+        .modal-ls.show .modal-ls-content { transform: scale(1); }
+        .icon-unlock { font-size: 4.5rem; margin-bottom: 15px; display: inline-block; animation: bounce 2s infinite; }
+        @keyframes bounce {
+            0%, 20%, 50%, 80%, 100% {transform: translateY(0);}
+            40% {transform: translateY(-20px);}
+            60% {transform: translateY(-10px);}
+        }
+        .modal-ls h2 { font-size: 2rem; margin-bottom: 10px; font-weight: 600; }
+        .modal-ls p { color: #ccc; margin-bottom: 30px; font-size: 1.1rem; }
+        .btn-enter {
+            padding: 12px 30px; border-radius: 25px; border: none;
+            background-color: #34c759; color: white; font-size: 1.1rem;
+            font-weight: 600; cursor: pointer; transition: background 0.2s;
+            box-shadow: 0 4px 15px rgba(52, 199, 89, 0.3);
+        }
+        .btn-enter:hover { background-color: #2eb350; }
+
+        /* =========================================
+           MAIN APP (NOTICE ME) STYLES
+        ========================================= */
+        #mainApp {
+            display: none; /* Disembunyikan awalnya melalui JS nanti, tapi diatur none untuk keamanan awal */
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            line-height: 1.6;
+        }
+
+        /* Tombol Kunci Kembali */
+        .btn-relock {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid #333;
+            color: #aaa;
+            width: 40px; height: 40px;
+            border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            z-index: 100;
+        }
+        .btn-relock:hover { background: #f00; color: #fff; border-color: #f00; }
+
+        .container {
+            background-color: #111;
+            border: 1px solid #333;
+            padding: 30px;
+            margin-bottom: 30px;
+            border-radius: 8px;
+            margin-top: 40px; /* Space for relock btn */
+        }
+        
+        h1 {
+            color: #fff; margin-bottom: 20px; padding-bottom: 15px; text-align: center;
+            font-family: 'Playfair Display', serif; font-weight: 500; font-size: 2.8rem;
+            letter-spacing: 1px; position: relative;
+        }
+        h1::after {
+            content: ''; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+            width: 120px; height: 2px; background: #f00;
+        }
+        
+        .subtitle { color: #aaa; margin-bottom: 30px; font-size: 1rem; text-align: center; font-weight: 300; }
+        
+        .toggle-comment-btn {
+            background-color: #111; color: #f00; border: 1px solid #333; padding: 12px;
+            cursor: pointer; font-size: 16px; transition: all 0.3s; width: 100%; border-radius: 4px;
+            margin-bottom: 30px; text-align: center; display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        .toggle-comment-btn:hover { border-color: #f00; background-color: #0f0f0f; }
+        .toggle-comment-btn .plus { color: #f00; font-size: 18px; font-weight: 700; transition: transform 0.3s; }
+        .toggle-comment-btn.active .plus { transform: rotate(45deg); }
+        
+        .comment-form {
+            margin-bottom: 40px; padding: 25px; background-color: #0f0f0f; border: 1px solid #333;
+            border-radius: 6px; max-height: 0; opacity: 0; overflow: hidden; transition: all 0.5s ease;
+        }
+        .comment-form.show { max-height: 500px; opacity: 1; margin-bottom: 40px; }
+        
+        .form-group { margin-bottom: 20px; opacity: 0; transform: translateY(10px); transition: all 0.3s ease 0.2s; }
+        .comment-form.show .form-group { opacity: 1; transform: translateY(0); }
+        
+        label { display: block; margin-bottom: 8px; color: #ddd; font-size: 0.95rem; font-weight: 500; }
+        input, textarea {
+            width: 100%; padding: 12px 15px; background-color: #000; border: 1px solid #444;
+            color: #fff; font-size: 16px; font-family: 'Inter', sans-serif; transition: all 0.3s; border-radius: 4px;
+        }
+        input:focus, textarea:focus { border-color: #f00; outline: none; box-shadow: 0 0 0 2px rgba(255, 0, 0, 0.1); }
+        textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
+        
+        .btn-submit {
+            background-color: #000; color: #f00; border: 1px solid #f00; padding: 12px 30px;
+            cursor: pointer; font-size: 16px; font-weight: 500; transition: all 0.3s; width: 100%;
+            border-radius: 4px; opacity: 0; transform: translateY(10px); transition: all 0.3s ease 0.4s;
+        }
+        .comment-form.show .btn-submit { opacity: 1; transform: translateY(0); }
+        .btn-submit:hover { background-color: #f00; color: #000; }
+        
+        .comments-container { margin-top: 40px; }
+        .comment {
+            background-color: #0f0f0f; border-left: 3px solid #f00; padding: 20px; margin-bottom: 20px;
+            border-radius: 4px; transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .comment:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(255, 0, 0, 0.1); }
+        .comment-header { display: flex; justify-content: space-between; margin-bottom: 15px; flex-wrap: wrap; font-size: 0.9rem; }
+        .comment-author { color: #f00; font-weight: 600; font-size: 0.9rem; }
+        .comment-date { color: #888; font-weight: 300; font-size: 0.8rem; }
+        .comment-content { color: #eee; line-height: 1.6; padding: 10px 0; min-height: 80px; position: relative; }
+        
+        .quote-container { position: relative; padding: 20px 30px; }
+        .quote-mark {
+            color: #f00; font-family: 'Playfair Display', serif; font-size: 4rem; font-weight: bold;
+            position: absolute; line-height: 1;
+        }
+        .quote-open { top: -10px; left: 0; }
+        .quote-close { bottom: -30px; right: 0; }
+        .quote-text {
+            font-family: "Lucida Handwriting", "Brush Script MT", cursive; font-size: 2.7rem;
+            font-style: italic; text-align: center; padding: 0 20px; line-height: 1.3;
+        }
+        .no-comments {
+            text-align: center; color: #888; padding: 40px; border: 1px dashed #444;
+            border-radius: 6px; font-style: italic; font-size: 1.2rem;
+        }
+        
+        /* Tombol Hantu & Modal (Notice Me) */
+        .ghost-btn { position: fixed; bottom: 0; left: 0; width: 40px; height: 40px; cursor: pointer; z-index: 1000; opacity: 0; }
+        .ghost-click-area { position: absolute; width: 100%; height: 100%; cursor: pointer; background-color: transparent; }
+        .ghost-hint { display: none; }
+        .ghost-backup-btn { position: fixed; top: 0; right: 0; width: 40px; height: 40px; cursor: pointer; z-index: 1000; opacity: 0; }
+        .ghost-backup-area { position: absolute; width: 100%; height: 100%; cursor: pointer; background-color: transparent; }
+        
+        .access-denied, .backup-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95); display: none; justify-content: center; align-items: center; z-index: 9999;
+        }
+        .access-denied.show, .backup-modal.show { display: flex; }
+        .access-denied.show { animation: glitch 0.5s; }
+        
+        .denied-content, .backup-content {
+            text-align: center; padding: 40px; border: 2px solid #f00; background: #111; max-width: 500px; width: 90%;
+        }
+        .denied-title, .backup-title { color: #f00; font-size: 2rem; font-weight: 700; margin-bottom: 20px; letter-spacing: 1px; }
+        .denied-text, .backup-text { color: #ccc; font-size: 1.1rem; margin-bottom: 30px; }
+        
+        .backup-buttons { display: flex; gap: 15px; justify-content: center; margin-top: 30px; }
+        .backup-btn {
+            background-color: #000; color: #f00; border: 1px solid #f00; padding: 12px 24px;
+            cursor: pointer; font-size: 16px; font-weight: 500; transition: all 0.3s; border-radius: 4px; min-width: 150px;
+        }
+        .backup-btn:hover { background-color: #f00; color: #000; }
+        .backup-btn.secondary { background-color: #222; color: #ccc; border-color: #444; }
+        .backup-btn.secondary:hover { background-color: #333; color: #fff; }
+        
+        @keyframes glitch {
+            0% { transform: translate(0); }
+            20% { transform: translate(-2px, 2px); }
+            40% { transform: translate(-2px, -2px); }
+            60% { transform: translate(2px, 2px); }
+            80% { transform: translate(2px, -2px); }
+            100% { transform: translate(0); }
+        }
+        
+        .char-count { color: #888; font-size: 0.85rem; text-align: right; margin-top: 5px; }
+        .char-count.warning { color: #f00; }
+        .file-input-hidden { display: none; }
+        
+        html { scroll-behavior: smooth; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #111; }
+        ::-webkit-scrollbar-thumb { background: #f00; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #c00; }
+
+        @media (max-width: 768px) {
+            #mainApp { padding: 10px; }
+            .container { padding: 20px; margin-top: 50px; }
+            h1 { font-size: 2.2rem; }
+            .comment-header { flex-direction: column; }
+            .comment-date { margin-top: 5px; }
+            .quote-text { font-size: 2rem; }
+            .quote-mark { font-size: 3rem; }
+            .quote-container { padding: 15px 20px; }
+            .backup-buttons { flex-direction: column; }
+            .backup-btn { min-width: 100%; }
+        }
+
+    </style>
+</head>
+<body>
+
+    <!-- =========================================
+         LAYER 1: LOCK SCREEN (PANIC MODE)
+    ========================================= -->
+    <div id="lockScreen">
+        <div class="header">
+            <div class="clock" id="timeDisplay">00:00</div>
+            <div class="date" id="dateDisplay">Memuat...</div>
+        </div>
+
+        <div class="pattern-container" id="patternContainer">
+            <svg class="svg-layer" id="linesSvg">
+                <line id="activeLine" stroke="#0a84ff" stroke-width="6" stroke-linecap="round" display="none" />
+            </svg>
+            <div class="grid" id="patternGrid"></div>
+        </div>
+
+        <div class="hint-card" id="hintCard">
+            <div class="hint-title" id="hintTitle"><span class="live-dot"></span> Ingat Warna: 10s</div>
+            <div class="hint-content">
+                <div class="mini-map" id="miniMap"></div>
+                <div class="hint-divider"></div>
+                <div class="color-sequence" id="colorSequence"></div>
+            </div>
+        </div>
+
+        <div class="modal-ls" id="successModalLs">
+            <div class="modal-ls-content">
+                <span class="icon-unlock">🔓</span>
+                <h2>Akses Diberikan</h2>
+                <p>Memori Anda luar biasa! Otorisasi berhasil.</p>
+                <button class="btn-enter" onclick="enterSecretApp()">Masuk Ruang Rahasia</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================
+         LAYER 2: MAIN APP (NOTICE ME)
+    ========================================= -->
+    <div id="mainApp">
+        <button class="btn-relock" onclick="relockApp()" title="Kunci Kembali">🔒</button>
+        
+        <div class="container">
+            <h1>Notice Me!</h1>
+            <p class="subtitle">Tinggalkan jejakmu • Komentar terbaru di atas</p>
+            
+            <div class="toggle-comment-btn" id="toggleFormBtn">
+                <span class="plus">+</span>
+                <span>komentar</span>
+            </div>
+            
+            <div class="comment-form" id="commentForm">
+                <div class="form-group">
+                    <label for="name">Nama</label>
+                    <input type="text" id="name" placeholder="Siapa kamu?">
+                </div>
+                
+                <div class="form-group">
+                    <label for="comment">Komentar</label>
+                    <textarea id="comment" placeholder="Apa yang ingin kamu katakan?"></textarea>
+                    <div class="char-count" id="charCount">0/500</div>
+                </div>
+                
+                <button class="btn-submit" id="submitBtn" type="button">Kirim</button>
+            </div>
+            
+            <div class="comments-container" id="commentsContainer">
+                <!-- Komentar akan dimuat di sini -->
+            </div>
+        </div>
+        
+        <!-- Elemen Tersembunyi -->
+        <input type="file" id="importFile" class="file-input-hidden" accept=".json">
+        
+        <div class="ghost-btn">
+            <div class="ghost-click-area" id="resetButton"></div>
+        </div>
+        <div class="ghost-backup-btn">
+            <div class="ghost-backup-area" id="backupButton"></div>
+        </div>
+        
+        <!-- Modal Main App -->
+        <div class="access-denied" id="accessDenied">
+            <div class="denied-content">
+                <div class="denied-title">✗ AKSES DITOLAK ✗</div>
+                <div class="denied-text">Kode reset salah. Sistem tetap aman.</div>
+                <button class="btn-submit" onclick="hideAccessDenied()">TUTUP</button>
+            </div>
+        </div>
+        
+        <div class="backup-modal" id="backupModal">
+            <div class="backup-content">
+                <div class="backup-title">💾 Backup & Restore</div>
+                <div class="backup-text">
+                    Simpan semua komentar ke file JSON untuk dibagikan ke perangkat lain, 
+                    atau muat komentar dari file backup.
+                </div>
+                <div class="backup-text" style="font-size: 0.95rem; text-align: left; padding-left: 10%;">
+                    <strong>Disimpan:</strong><br>
+                    • Semua komentar<br>
+                    • Nama pengirim & Tanggal<br>
+                </div>
+                <div class="backup-buttons">
+                    <button class="backup-btn" id="exportBtn">📥 Ekspor Data</button>
+                    <button class="backup-btn secondary" id="importBtn">📤 Impor Data</button>
+                    <button class="backup-btn secondary" onclick="hideBackupModal()">Batal</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================
+         JAVASCRIPT LOGIC (MERGED)
+    ========================================= -->
+    <script>
+        /* ---------------------------------------------------
+           BAGIAN 1: LOGIKA LOCK SCREEN (PANIC MODE)
+        --------------------------------------------------- */
+        let isAppUnlocked = false;
+        let lastMinute = -1;
+        let countdownInterval = null;
+        let countdownValue = 10;
+        
+        function updateClock() {
+            const now = new Date();
+            const hrs = String(now.getHours()).padStart(2, '0');
+            const mins = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('timeDisplay').innerText = `${hrs}:${mins}`;
+            
+            const options = { weekday: 'long', day: 'numeric', month: 'long' };
+            document.getElementById('dateDisplay').innerText = now.toLocaleDateString('id-ID', options);
+
+            // Cek perubahan menit HANYA jika app sedang terkunci
+            if (!isAppUnlocked && now.getMinutes() !== lastMinute) {
+                if (lastMinute !== -1) {
+                    const hintCard = document.getElementById('hintCard');
+                    hintCard.classList.add('refreshing');
+                    setTimeout(() => {
+                        resetPattern();
+                        hintCard.classList.remove('refreshing');
+                    }, 500);
+                } else {
+                    generateTargetPattern();
+                }
+                lastMinute = now.getMinutes();
+            }
+        }
+        setInterval(updateClock, 1000);
+
+        const jumps = {
+            '13': 2, '31': 2, '46': 5, '64': 5, '79': 8, '97': 8,
+            '17': 4, '71': 4, '28': 5, '82': 5, '39': 6, '93': 6,
+            '19': 5, '91': 5, '37': 5, '73': 5
+        };
+
+        let targetPattern = [];
+        const palette = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#5ac8fa', '#007aff', '#5856d6', '#af52de', '#ff2d55'];
+
+        function getSeededRandom(seed) {
+            let x = Math.sin(seed * 12.9898) * 43758.5453;
+            return x - Math.floor(x);
+        }
+        
+        function generateTargetPattern() {
+            clearInterval(countdownInterval);
+            document.getElementById('hintCard').classList.remove('time-out');
+            countdownValue = 10;
+            document.getElementById('hintTitle').innerHTML = `<span class="live-dot"></span> Ingat Warna: ${countdownValue}s`;
+
+            const now = new Date();
+            const timeSeed = (now.getDate() * 10000) + (now.getHours() * 100) + now.getMinutes(); 
+            let currentSeed = timeSeed;
+            let path = [];
+            
+            for (let attempt = 0; attempt < 100; attempt++) {
+                let startDot = Math.floor(getSeededRandom(currentSeed++) * 9) + 1;
+                path = [startDot];
+                while (path.length < 6) {
+                    let current = path[path.length - 1];
+                    let validNext = [];
+                    for (let i = 1; i <= 9; i++) {
+                        if (path.includes(i)) continue;
+                        let jumpKey = `${current}${i}`;
+                        if (jumps[jumpKey]) {
+                            if (path.includes(jumps[jumpKey])) validNext.push(i);
+                        } else {
+                            validNext.push(i);
+                        }
+                    }
+                    if (validNext.length === 0) break; 
+                    let nextIndex = Math.floor(getSeededRandom(currentSeed++) * validNext.length);
+                    path.push(validNext[nextIndex]);
+                }
+                if (path.length === 6) break; 
+            }
+            targetPattern = path;
+
+            let shuffledColors = [...palette];
+            for(let i = shuffledColors.length - 1; i > 0; i--) {
+                const j = Math.floor(getSeededRandom(currentSeed++) * (i + 1));
+                [shuffledColors[i], shuffledColors[j]] = [shuffledColors[j], shuffledColors[i]];
+            }
+
+            let dotColorMap = {};
+            for(let i = 1; i <= 9; i++) { dotColorMap[i] = shuffledColors[i - 1]; }
+
+            let mapHtml = '';
+            for(let i = 1; i <= 9; i++) {
+                let col = dotColorMap[i];
+                mapHtml += `<div class="mini-dot" style="background: ${col}; box-shadow: 0 0 8px ${col}80;"></div>`;
+            }
+            document.getElementById('miniMap').innerHTML = mapHtml;
+
+            let seqHtml = '';
+            for(let i = 0; i < 6; i++) {
+                let col = dotColorMap[path[i]];
+                seqHtml += `<div class="seq-dot" style="background: ${col}; box-shadow: 0 0 10px ${col}aa;"></div>`;
+            }
+            document.getElementById('colorSequence').innerHTML = seqHtml;
+
+            countdownInterval = setInterval(() => {
+                if(isAppUnlocked) { clearInterval(countdownInterval); return; }
+                countdownValue--;
+                if (countdownValue > 0) {
+                    document.getElementById('hintTitle').innerHTML = `<span class="live-dot"></span> Ingat Warna: ${countdownValue}s`;
+                } else {
+                    clearInterval(countdownInterval);
+                    document.getElementById('hintTitle').innerHTML = `<span class="live-dot"></span> Waktu Habis! Pola Dikunci`;
+                    document.getElementById('hintCard').classList.add('time-out');
+                }
+            }, 1000);
+        }
+
+        const grid = document.getElementById('patternGrid');
+        for (let i = 1; i <= 9; i++) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'dot-wrapper'; wrapper.dataset.val = i;
+            const inner = document.createElement('div'); inner.className = 'dot-inner';
+            wrapper.appendChild(inner); grid.appendChild(wrapper);
+        }
+
+        const container = document.getElementById('patternContainer');
+        const svg = document.getElementById('linesSvg');
+        const activeLine = document.getElementById('activeLine');
+        let isDrawing = false; let currentPath = []; let dotCenters = {}; const HIT_RADIUS = 35; 
+
+        function updateCenters() {
+            if (isAppUnlocked) return; // Hanya kalkulasi jika dibutuhkan
+            const svgRect = container.getBoundingClientRect();
+            document.querySelectorAll('.dot-wrapper').forEach(dot => {
+                const rect = dot.getBoundingClientRect();
+                dotCenters[dot.dataset.val] = {
+                    absX: rect.left + rect.width / 2, absY: rect.top + rect.height / 2,
+                    relX: rect.left - svgRect.left + rect.width / 2, relY: rect.top - svgRect.top + rect.height / 2
+                };
+            });
+        }
+
+        function getDotAt(x, y) {
+            const dots = document.querySelectorAll('.dot-wrapper:not(.active)');
+            for (let dot of dots) {
+                const center = dotCenters[dot.dataset.val];
+                if (!center) continue;
+                const dx = x - center.absX; const dy = y - center.absY;
+                if (Math.sqrt(dx * dx + dy * dy) <= HIT_RADIUS) return dot;
+            }
+            return null;
+        }
+
+        function startDraw(e) {
+            updateCenters();
+            let x = e.touches ? e.touches[0].clientX : e.clientX;
+            let y = e.touches ? e.touches[0].clientY : e.clientY;
+            let dot = getDotAt(x, y);
+            if (dot) { isDrawing = true; processNewDot(dot); }
+        }
+
+        function moveDraw(e) {
+            if (!isDrawing) return;
+            e.preventDefault();
+            let x = e.touches ? e.touches[0].clientX : e.clientX;
+            let y = e.touches ? e.touches[0].clientY : e.clientY;
+            const svgRect = container.getBoundingClientRect();
+            activeLine.setAttribute('x2', x - svgRect.left); activeLine.setAttribute('y2', y - svgRect.top);
+            activeLine.style.display = 'block';
+            let dot = getDotAt(x, y);
+            if (dot) processNewDot(dot);
+        }
+
+        function endDraw() {
+            if (!isDrawing) return;
+            isDrawing = false; activeLine.style.display = 'none'; checkPattern();
+        }
+
+        function processNewDot(dot) {
+            const val = parseInt(dot.dataset.val);
+            if (currentPath.includes(val)) return;
+            if (currentPath.length > 0) {
+                const prevVal = currentPath[currentPath.length - 1];
+                const jumpKey = `${prevVal}${val}`;
+                if (jumps[jumpKey]) {
+                    const middleVal = jumps[jumpKey];
+                    if (!currentPath.includes(middleVal)) {
+                        const middleDot = document.querySelector(`.dot-wrapper[data-val="${middleVal}"]`);
+                        if (middleDot) addSingleDot(middleDot, middleVal); 
+                    }
+                }
+            }
+            addSingleDot(dot, val); 
+        }
+
+        function addSingleDot(dot, val) {
+            dot.classList.add('active'); currentPath.push(val);
+            const center = dotCenters[val];
+            if (currentPath.length > 1) {
+                const prevCenter = dotCenters[currentPath[currentPath.length - 2]];
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', prevCenter.relX); line.setAttribute('y1', prevCenter.relY);
+                line.setAttribute('x2', center.relX); line.setAttribute('y2', center.relY);
+                line.setAttribute('stroke', '#0a84ff'); line.setAttribute('stroke-width', '6'); line.setAttribute('stroke-linecap', 'round');
+                line.classList.add('drawn-line'); svg.insertBefore(line, activeLine);
+            }
+            activeLine.setAttribute('x1', center.relX); activeLine.setAttribute('y1', center.relY);
+        }
+
+        function checkPattern() {
+            if (currentPath.length === 0) return;
+            if (currentPath.join('') === targetPattern.join('')) {
+                clearInterval(countdownInterval); 
+                document.querySelectorAll('.dot-wrapper.active').forEach(d => d.classList.add('success'));
+                document.querySelectorAll('.drawn-line').forEach(l => l.setAttribute('stroke', '#34c759'));
+                setTimeout(() => { document.getElementById('successModalLs').classList.add('show'); }, 300);
+            } else {
+                document.querySelectorAll('.dot-wrapper.active').forEach(d => d.classList.add('error'));
+                document.querySelectorAll('.drawn-line').forEach(l => l.setAttribute('stroke', '#ff3b30'));
+                setTimeout(resetPattern, 1000);
+            }
+        }
+
+        function resetPattern() {
+            currentPath = [];
+            document.querySelectorAll('.dot-wrapper').forEach(d => d.classList.remove('active', 'success', 'error'));
+            document.querySelectorAll('.drawn-line').forEach(l => l.remove());
+            if (!isAppUnlocked) generateTargetPattern();
+        }
+
+        // --- TRANSISI MASUK KE APP ---
+        function enterSecretApp() {
+            document.getElementById('successModalLs').classList.remove('show');
+            isAppUnlocked = true;
+            clearInterval(countdownInterval); // Hentikan timer panic mode
+            
+            // Tampilkan Main App terlebih dahulu di balik layar agar animasi mulus
+            document.getElementById('mainApp').style.display = 'block';
+            loadComments(); // Load data
+            
+            // Pudarkan layar kunci
+            const lockScreen = document.getElementById('lockScreen');
+            lockScreen.classList.add('unlocked');
+        }
+
+        // --- TRANSISI KUNCI KEMBALI ---
+        function relockApp() {
+            isAppUnlocked = false;
+            // Tutup semua menu yang mungkin terbuka
+            if(formVisible) toggleForm();
+            hideBackupModal();
+            hideAccessDenied();
+            
+            // Sembunyikan main app perlahan dengan memunculkan layar kunci
+            const lockScreen = document.getElementById('lockScreen');
+            lockScreen.classList.remove('unlocked');
+            
+            setTimeout(() => {
+                document.getElementById('mainApp').style.display = 'none';
+                resetPattern(); // Generate ulang pola keamanan
+                lastMinute = new Date().getMinutes();
+            }, 600);
+        }
+
+        container.addEventListener('mousedown', startDraw);
+        container.addEventListener('touchstart', startDraw, {passive: false});
+        window.addEventListener('mousemove', moveDraw);
+        window.addEventListener('touchmove', moveDraw, {passive: false});
+        window.addEventListener('mouseup', endDraw);
+        window.addEventListener('touchend', endDraw);
+        window.addEventListener('resize', () => { if(!isAppUnlocked) updateCenters(); });
+
+
+        /* ---------------------------------------------------
+           BAGIAN 2: LOGIKA MAIN APP (NOTICE ME)
+        --------------------------------------------------- */
+        let formVisible = false;
+        
+        function capitalizeName(name) {
+            return name.toLowerCase().split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+        }
+        
+        function setResetCode() {
+            const date = new Date();
+            return ('0' + date.getDate()).slice(-2) + ('0' + date.getMinutes()).slice(-2);
+        }
+        
+        let currentResetCode = setResetCode();
+        setInterval(() => { currentResetCode = setResetCode(); }, 60000);
+        
+        function formatDateTime() {
+            const now = new Date();
+            const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+            const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+            return `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]} ${now.getFullYear()} • ${('0'+now.getHours()).slice(-2)}:${('0'+now.getMinutes()).slice(-2)}`;
+        }
+        
+        function showAccessDenied() {
+            const modal = document.getElementById('accessDenied');
+            modal.classList.add('show'); setTimeout(hideAccessDenied, 3000);
+        }
+        function hideAccessDenied() { document.getElementById('accessDenied').classList.remove('show'); }
+        
+        function showBackupModal() { document.getElementById('backupModal').classList.add('show'); }
+        function hideBackupModal() { document.getElementById('backupModal').classList.remove('show'); }
+        
+        function loadComments() {
+            const comments = JSON.parse(localStorage.getItem('comments')) || [];
+            const container = document.getElementById('commentsContainer');
+            
+            if (comments.length === 0) {
+                container.innerHTML = '<div class="no-comments">Belum ada komentar. Jadilah yang pertama!</div>';
+                return;
+            }
+            
+            comments.sort((a, b) => b.timestamp - a.timestamp);
+            let html = '';
+            comments.forEach(c => {
+                html += `
+                    <div class="comment">
+                        <div class="comment-header">
+                            <div class="comment-author">${c.name}</div>
+                            <div class="comment-date">${c.date}</div>
+                        </div>
+                        <div class="comment-content">
+                            <div class="quote-container">
+                                <div class="quote-mark quote-open">"</div>
+                                <div class="quote-text">${c.comment}</div>
+                                <div class="quote-mark quote-close">"</div>
+                            </div>
+                        </div>
+                    </div>`;
+            });
+            container.innerHTML = html;
+        }
+        
+        function saveComment(name, comment) {
+            const comments = JSON.parse(localStorage.getItem('comments')) || [];
+            comments.unshift({ name: capitalizeName(name), comment: comment, date: formatDateTime(), timestamp: new Date().getTime() });
+            localStorage.setItem('comments', JSON.stringify(comments));
+            loadComments();
+            if (comments.length % 10 === 0) autoBackup();
+        }
+        
+        function toggleForm() {
+            const form = document.getElementById('commentForm');
+            const btn = document.getElementById('toggleFormBtn');
+            formVisible = !formVisible;
+            if (formVisible) {
+                form.classList.add('show'); btn.classList.add('active');
+                setTimeout(() => form.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+                setTimeout(() => document.getElementById('name').focus(), 500);
+            } else {
+                form.classList.remove('show'); btn.classList.remove('active');
+            }
+        }
+        
+        function resetComments() {
+            currentResetCode = setResetCode();
+            const input = prompt("Masukkan kode reset:");
+            if (input === currentResetCode) {
+                if (confirm("Semua komentar akan dihapus permanen.\nLanjutkan?")) {
+                    localStorage.removeItem('comments'); loadComments();
+                    showNotification('Sistem berhasil direset', 'success');
+                }
+            } else if (input !== null) { showAccessDenied(); }
+        }
+        
+        function showNotification(msg, type) {
+            const ext = document.querySelector('.notification'); if (ext) ext.remove();
+            const notif = document.createElement('div');
+            notif.textContent = msg; notif.className = 'notification';
+            notif.style.cssText = `position: fixed; top: 20px; right: 20px; background: ${type==='success'?'#0a0':'#f00'}; color: white; padding: 12px 24px; border-radius: 4px; font-weight: 500; z-index: 9999; animation: fadeIn 0.3s ease;`;
+            document.body.appendChild(notif);
+            setTimeout(() => { if (notif.parentNode) notif.remove(); }, 3000);
+        }
+        
+        function updateCharCount() {
+            const len = document.getElementById('comment').value.length;
+            const el = document.getElementById('charCount');
+            el.textContent = `${len}/500`;
+            if (len > 500) el.classList.add('warning'); else el.classList.remove('warning');
+        }
+        
+        function exportData() {
+            const comments = JSON.parse(localStorage.getItem('comments')) || [];
+            if (comments.length === 0) { showNotification('Tidak ada data', 'error'); hideBackupModal(); return; }
+            const dataStr = JSON.stringify({ appName: "Notice Me!", exportedAt: new Date().toISOString(), comments: comments }, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const link = document.createElement('a'); link.href = URL.createObjectURL(blob);
+            link.download = `backup-${new Date().toISOString().split('T')[0]}.json`; link.click();
+            showNotification(`Berhasil mengekspor data`, 'success'); hideBackupModal();
+        }
+        
+        function processImportedFile(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (!data.comments || !Array.isArray(data.comments)) throw new Error('Format salah');
+                    if (confirm(`Impor akan mengganti data lama. Lanjutkan?`)) {
+                        localStorage.setItem('comments', JSON.stringify(data.comments));
+                        loadComments(); showNotification(`Data berhasil diimpor`, 'success');
+                    }
+                } catch (err) { showNotification('File tidak valid', 'error'); }
+                hideBackupModal();
+            };
+            reader.readAsText(file);
+        }
+        
+        function autoBackup() {
+            const comments = JSON.parse(localStorage.getItem('comments')) || [];
+            if (comments.length > 0) localStorage.setItem('lastAutoBackup', JSON.stringify({ comments: comments }));
+        }
+
+        // Event Listeners Main App
+        document.getElementById('toggleFormBtn').addEventListener('click', toggleForm);
+        document.getElementById('submitBtn').addEventListener('click', () => {
+            const name = document.getElementById('name').value.trim();
+            const comment = document.getElementById('comment').value.trim();
+            if (!name || !comment || name.length < 2 || comment.length < 5 || comment.length > 500) {
+                showNotification('Input tidak valid/terlalu pendek', 'error'); return;
+            }
+            saveComment(name, comment);
+            document.getElementById('name').value = ''; document.getElementById('comment').value = '';
+            updateCharCount(); setTimeout(toggleForm, 500);
+            setTimeout(() => { const c = document.querySelector('.comment'); if(c) c.scrollIntoView({behavior: 'smooth', block: 'center'}); }, 600);
+            showNotification('Komentar berhasil dikirim!', 'success');
+        });
+        
+        document.getElementById('name').addEventListener('blur', function() { if(this.value.trim()) this.value = capitalizeName(this.value.trim()); });
+        document.getElementById('resetButton').addEventListener('click', resetComments);
+        document.getElementById('backupButton').addEventListener('click', showBackupModal);
+        document.getElementById('comment').addEventListener('input', updateCharCount);
+        document.getElementById('exportBtn').addEventListener('click', exportData);
+        document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
+        document.getElementById('importFile').addEventListener('change', function(e) { if(e.target.files[0]) processImportedFile(e.target.files[0]); this.value = ''; });
+        
+        // Setup Awal Aplikasi
+        updateClock(); 
+        setTimeout(updateCenters, 100);
+    </script>
+</body>
+</html>
